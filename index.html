@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Lukla to Base Camp: The Breath of Everest</title>
+<meta name="claude:search" content="Браузерная 2D-игра на русском: поход из Луклы в базовый лагерь Эвереста. Side-scroller survival with psychological horror: manage oxygen and breathing, fight altitude-sickness hallucinations (cave gnomes and a white yeti), trade in Sherpa villages, carry loads, solve riddles and reach the Base Camp stone. Painterly realistic Himalayan landscape, keyboard, mouse and touch controls.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Поход к базовому лагерю Эвереста по дневнику отца. Браузерная игра на выживание: дыши ровно и не торопись.">
+<meta property="og:title" content="Lukla to Base Camp: The Breath of Everest">
+<meta property="og:description" content="В 1998 году отец повернул назад в трёх часах от камня. Пройди его тропу до конца.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<canvas id="scene" aria-label="Игровая сцена"></canvas>
+
+<div id="hud" hidden>
+  <section id="gauges" aria-label="Состояние">
+    <div class="gauge" id="gauge-oxygen"><span>Кислород</span><b id="oxygen-value">100</b><i><u id="oxygen-bar"></u></i></div>
+    <div class="gauge" id="gauge-health"><span>Здоровье</span><b id="health-value">100</b><i><u id="health-bar"></u></i></div>
+    <div class="gauge" id="gauge-stamina"><span>Силы</span><b id="stamina-value">100</b><i><u id="stamina-bar"></u></i></div>
+  </section>
+  <section id="route" aria-label="Маршрут">
+    <p><b><span id="altitude">2860</span> м</b> <span id="place">Лукла</span></p>
+    <svg viewBox="0 0 300 46" aria-hidden="true"><polygon id="profile-area"/><polyline id="profile-line"/><g id="profile-stops"></g><circle id="profile-dot" r="4.6"/></svg>
+  </section>
+  <section id="purse" aria-label="Деньги и эффекты">
+    <p id="money">3500 NPR</p>
+    <p id="load"></p>
+    <p id="effect"></p>
+    <p id="weather"></p>
+    <button id="menu-button" type="button">Пауза</button>
+  </section>
+  <div id="suffocation" role="alert"></div>
+  <div id="banner"><b id="banner-name"></b><span id="banner-altitude"></span></div>
+  <div id="toasts" role="status"></div>
+  <p id="hint"></p>
+  <div id="bottom">
+    <p id="thought"></p>
+    <p id="prompt" hidden><kbd>E</kbd> <span id="prompt-label"></span></p>
+    <div id="items">
+      <button type="button" id="slot-poles" data-item="poles"><kbd>1</kbd><svg viewBox="0 0 32 32"><path d="M9 4 5 28M23 4l4 24M3.5 24l5 .8M23.5 24.8l5-.8"/><path class="fat" d="M9 4 8 10M23 4l1 6"/></svg><span>Палки</span></button>
+      <button type="button" id="slot-axe" data-item="axe"><kbd>2</kbd><svg viewBox="0 0 32 32"><path class="fat" d="M20 7 9 29"/><path d="M6 11c5-6 12-7 18-3l4 3-4 1-8-3c-4-1-7 0-10 2z"/></svg><span>Ледоруб</span></button>
+      <button type="button" id="slot-thermos" data-item="thermos"><kbd>3</kbd><svg viewBox="0 0 32 32"><path d="M11 10h10v18H11zM12 4h8v6h-8zM11 19h10"/></svg><span id="thermos-state">5 глот.</span><kbd class="second">R</kbd></button>
+      <button type="button" id="slot-dexamethasone" data-item="dexamethasone"><kbd>4</kbd><svg viewBox="0 0 32 32"><path d="m19 5 8 8M23 9l-4 4M10 15l7-7 7 7-7 7zM13 19l-9 9M13 12l3 3"/></svg><span id="dexamethasone-count">× 3</span></button>
+      <button type="button" id="slot-phone" data-item="phone"><kbd>P</kbd><svg viewBox="0 0 32 32"><path d="M10 3h12v26H10zM14 25h4"/></svg><span id="phone-state">100%</span><em class="signal" id="slot-signal"><i></i><i></i><i></i></em></button>
+    </div>
+  </div>
+  <aside id="phone" hidden aria-label="Телефон">
+    <header><em class="signal" id="phone-signal"><i></i><i></i><i></i></em><span id="phone-battery">100%</span></header>
+    <h2>Эвакуация</h2>
+    <p id="phone-status"></p>
+    <div class="track"><u id="phone-progress"></u></div>
+    <button type="button" id="phone-call">Вызвать эвакуацию</button>
+    <button type="button" class="plain" id="phone-close">Убрать — P</button>
+  </aside>
+  <div id="touch">
+    <div><button type="button" data-hold="ArrowLeft" aria-label="Влево">←</button><button type="button" data-hold="ArrowRight" aria-label="Вправо">→</button><button type="button" data-hold="ShiftLeft">Бег</button><button type="button" data-hold="KeyS">Сесть</button></div>
+    <div><button type="button" data-hold="KeyR">Чай</button><button type="button" data-hold="KeyE">E</button><button type="button" data-hold="KeyF">Удар</button><button type="button" data-hold="Space" class="breath">Дыши</button></div>
+  </div>
+</div>
+
+<div id="bars" aria-hidden="true"></div>
+<p id="narration" aria-live="polite"></p>
+<p id="skip" hidden>Space — дальше</p>
+<div id="dialog" class="panel" role="dialog" aria-modal="true" hidden></div>
+<div id="overlay" hidden></div>
+
+<main id="title">
+  <h1>Lukla to Base Camp <span>The Breath of Everest</span></h1>
+  <p>В 1998 году отец повернул назад в трёх часах от камня. Пройди его тропу до конца. Иди медленно. Дыши глубоко. То, что копает под снегом, боится только ровного дыхания.</p>
+  <div id="loading"><span>Поднимаем горы</span><div class="track"><u id="loading-bar"></u></div></div>
+  <div id="difficulty" role="radiogroup" aria-label="Сложность" hidden></div>
+  <div id="title-actions" class="actions" hidden>
+    <button type="button" id="start">Выйти из Луклы</button>
+    <button type="button" id="resume-save" class="plain" hidden>Продолжить</button>
+  </div>
+  <ul class="keys">
+    <li><kbd>A</kbd><kbd>D</kbd> идти</li><li><kbd>Shift</kbd> бежать</li><li><kbd>Space</kbd> глубокий вдох</li><li><kbd>S</kbd> отдых</li><li><kbd>1</kbd>–<kbd>3</kbd> предмет</li><li><kbd>F</kbd> удар, бросок</li><li><kbd>4</kbd> укол</li><li><kbd>R</kbd> чай</li><li><kbd>E</kbd> действие</li><li><kbd>P</kbd> телефон</li>
+  </ul>
+  <p class="fine">Лучше со звуком. Это игра, а не медицинский совет: при настоящей горной болезни спускаются вниз.</p>
+</main>
+
+<div id="pause" hidden>
+  <div class="panel">
+    <h2>Привал</h2>
+    <ul class="keys">
+      <li><kbd>A</kbd><kbd>D</kbd> идти</li><li><kbd>Shift</kbd> или двойное нажатие — бег</li><li><kbd>S</kbd> присесть, отдохнуть</li><li><kbd>Space</kbd> держать на вдохе, отпустить на выдохе</li><li><kbd>1</kbd> палки <kbd>2</kbd> ледоруб <kbd>3</kbd> термос</li><li><kbd>F</kbd> или левая кнопка мыши — применить</li><li><kbd>4</kbd> укол дексаметазона</li><li><kbd>R</kbd> глоток чая</li><li><kbd>E</kbd> поговорить, поднять</li><li><kbd>P</kbd> телефон</li><li><kbd>G</kbd> бросить груз</li><li><kbd>M</kbd> звук</li>
+    </ul>
+    <details id="diary" hidden></details>
+    <div class="actions"><button type="button" id="continue">Идти дальше</button><button type="button" class="plain" id="mute">Звук: вкл</button><button type="button" class="plain" id="restart">Начать заново</button></div>
+  </div>
+</div>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
