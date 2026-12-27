@@ -15,8 +15,11 @@ export class EndingSystem {
   }
 
   get lines() {
-    const complete = this.game.pages.length === Object.keys(PAGES).length;
-    return complete ? [...FINALE_LINES.slice(0, -2), PAGES_FINALE_LINE, ...FINALE_LINES.slice(-2)] : FINALE_LINES;
+    const { pages, dedication } = this.game;
+    const personal = [];
+    if (pages.length === Object.keys(PAGES).length) personal.push(PAGES_FINALE_LINE);
+    if (dedication) personal.push(`Ты говоришь вслух: «${dedication}». Имя остаётся здесь.`);
+    return [...FINALE_LINES.slice(0, -2), ...personal, ...FINALE_LINES.slice(-2)];
   }
 
   get textEnd() {

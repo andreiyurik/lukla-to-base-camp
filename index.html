@@ -8,6 +8,10 @@
 <meta name="description" content="Поход к базовому лагерю Эвереста по дневнику отца. Браузерная игра на выживание: дыши ровно и не торопись.">
 <meta property="og:title" content="Lukla to Base Camp: The Breath of Everest">
 <meta property="og:description" content="В 1998 году отец повернул назад в трёх часах от камня. Пройди его тропу до конца.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://andreiyurik.github.io/">
+<meta property="og:image" content="https://andreiyurik.github.io/lukla-to-base-camp/preview.jpg">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="fonts.css">
 <link rel="stylesheet" href="styles.css">
@@ -72,6 +76,7 @@
   <p>В 1998 году отец повернул назад в трёх часах от камня. Пройди его тропу до конца. Иди медленно. Дыши глубоко. То, что копает под снегом, боится только ровного дыхания.</p>
   <div id="loading"><span>Поднимаем горы</span><div class="track"><u id="loading-bar"></u></div></div>
   <div id="difficulty" role="radiogroup" aria-label="Сложность" hidden></div>
+  <label id="dedication-field" hidden>Чьё имя донести до камня? <input type="text" id="dedication" maxlength="20" autocomplete="off" placeholder="Мама, Саша, своё"></label>
   <div id="title-actions" class="actions" hidden>
     <button type="button" id="start">Выйти из Луклы</button>
     <button type="button" id="resume-save" class="plain" hidden>Продолжить</button>
@@ -88,7 +93,9 @@
     <ul class="keys">
       <li><kbd>A</kbd><kbd>D</kbd> идти</li><li><kbd>Shift</kbd> или двойное нажатие — бег</li><li><kbd>S</kbd> присесть, отдохнуть</li><li><kbd>Space</kbd> держать на вдохе, отпустить на выдохе</li><li><kbd>1</kbd> палки <kbd>2</kbd> ледоруб <kbd>3</kbd> термос</li><li><kbd>F</kbd> или левая кнопка мыши — применить</li><li><kbd>4</kbd> укол дексаметазона</li><li><kbd>R</kbd> глоток чая</li><li><kbd>E</kbd> поговорить, поднять</li><li><kbd>P</kbd> телефон</li><li><kbd>G</kbd> бросить груз</li><li><kbd>M</kbd> звук</li>
     </ul>
+    <div id="volumes"><label>Музыка <input type="range" id="volume-music" min="0" max="1.4" step="0.05"></label><label>Звуки <input type="range" id="volume-sound" min="0" max="1.4" step="0.05"></label></div>
     <details id="diary" hidden></details>
+    <details id="credits"><summary>Чьи записи звучат</summary><p>Шаги по снегу: Lukas Beck. Поющая чаша: Valera N. Trubin. Галки: British Library. Записи обработаны, лицензия <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>. Талая вода: Extemporalist, CC0. Источник: Wikimedia Commons.</p></details>
     <div class="actions"><button type="button" id="continue">Идти дальше</button><button type="button" class="plain" id="mute">Звук: вкл</button><button type="button" class="plain" id="restart">Начать заново</button></div>
   </div>
 </div>

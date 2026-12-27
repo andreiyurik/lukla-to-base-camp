@@ -32,7 +32,7 @@ export class Inventory {
   }
 
   use(facing) {
-    const { player, jobs, events, breath } = this.game;
+    const { player, jobs, events, breath, monsters } = this.game;
     if (this.action || breath.active) return;
     const kind = this.selected;
     if (kind === 'thermos' && this.thermosState !== 'hands') {
@@ -44,7 +44,9 @@ export class Inventory {
       events.emit('message', 'Нет сил. Присядь и отдохни.');
       return;
     }
+    const urgent = kind === 'thermos' ? null : monsters.urgentTarget(player.x, 130);
     if (facing) player.facing = facing;
+    else if (urgent && Math.abs(urgent.x - player.x) > 6) player.facing = Math.sign(urgent.x - player.x);
     player.changeStamina(-cost);
     const slow = kind === 'axe' && jobs.carryLoad ? BALANCE.load.axe : 1;
     const action = ACTIONS[kind];
@@ -63,7 +65,8 @@ export class Inventory {
     if (kind === 'poles') {
       for (const target of targets.slice(0, 3)) {
         if (target.type === 'yeti') events.emit('thought', 'Палки уходят в шерсть, как в сугроб.');
-        else monsters.strike(target, 4, 0.5 + random() * 0.5, player.facing * 430);
+        else if (monsters.canParry(target)) monsters.parry(target);
+        else monsters.strike(target, 10, 0.5 + random() * 0.5, player.facing * 430);
       }
     } else {
       const missChance = clamp((40 - player.oxygenLevel) / 60, 0, 0.6);
@@ -74,7 +77,7 @@ export class Inventory {
       }
       for (const target of targets.slice(0, 2)) {
         const seconds = target.type === 'yeti' ? 1 + random() * 0.5 : 1.5 + random() * 0.5;
-        monsters.strike(target, 22, seconds, player.facing * 300);
+        monsters.strike(target, 30, seconds, player.facing * 300);
       }
     }
     if (targets.length) events.emit('strike', { kind, x: targets[0].x });

@@ -15,6 +15,7 @@ import { WishStoneSystem } from './WishStoneSystem.js';
 import { EndingSystem } from './EndingSystem.js';
 import { CheckpointSystem } from './CheckpointSystem.js';
 import { VisionSystem } from './VisionSystem.js';
+import { MantraSystem } from './MantraSystem.js';
 import { PrologueSystem } from './PrologueSystem.js';
 import { EncounterSystem } from './EncounterSystem.js';
 import { WeatherSystem } from './WeatherSystem.js';
@@ -29,6 +30,7 @@ export class Game {
     this.controls = { move: 0, run: false, crouch: false };
     this.mode = 'title';
     this.difficultyId = 'trek';
+    this.dedication = '';
     this.prologue = new PrologueSystem(this);
     this.createSystems();
     this.player.place(this.map.checkpointX(0));
@@ -38,7 +40,7 @@ export class Game {
     this.time = 0;
     this.dialog = null;
     this.blessed = new Set();
-    this.stats = { distance: 0, injections: 0, breaths: 0, dispelled: 0, deliveries: 0, deaths: 0, helicopterCalls: 0, visions: 0 };
+    this.stats = { distance: 0, injections: 0, breaths: 0, dispelled: 0, deliveries: 0, deaths: 0, helicopterCalls: 0, visions: 0, parries: 0, cairns: 0 };
     this.player = new Player(this);
     this.breath = new BreathSystem(this);
     this.monsters = new MonsterSystem(this);
@@ -55,6 +57,7 @@ export class Game {
     this.weather = new WeatherSystem(this);
     this.visions = new VisionSystem(this);
     this.encounters = new EncounterSystem(this);
+    this.mantra = new MantraSystem(this);
     this.pages = [];
   }
 
@@ -199,6 +202,7 @@ export class Game {
     this.monsters.update(dt);
     this.visions.update(dt);
     this.encounters.update(dt);
+    this.mantra.update();
     this.phone.update(dt);
   }
 }

@@ -23,6 +23,7 @@ function frame(now) {
     renderer.draw(dt);
   }
   document.body.classList.toggle('prologue', game.mode === 'prologue');
+  document.body.classList.toggle('finished', game.mode === 'ended');
   ui.letterbox(renderer.cinematic || ['cutscene', 'prologue'].includes(game.mode));
   ui.update(dt);
   audio.update(dt);

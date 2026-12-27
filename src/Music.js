@@ -1,5 +1,8 @@
 import { clamp, smoothstep } from './util.js';
 
+const BOWL_PITCH = 661.6;
+const SONG_SECONDS = 0.46;
+const SONG_REST = 15;
 const PENTATONIC = [0, 2, 4, 7, 9];
 const CHORDS = [[-3, 4, 11, 12], [-7, 0, 5, 9], [-12, 0, 7, 16], [-5, 2, 9, 14]];
 const PHRASES = [
@@ -21,8 +24,13 @@ const MOODS = {
 };
 
 export class Score {
-  constructor(context, output, reverb, noiseBuffer) {
+  constructor(context, output, reverb, noiseBuffer, samples, voices) {
     this.context = context;
+    this.samples = samples;
+    this.voices = voices;
+    this.presence = 0;
+    this.sceneTimer = 40;
+    this.restTimer = 0;
     this.noiseBuffer = noiseBuffer;
     this.bus = context.createGain();
     this.bus.gain.value = 0.9;
@@ -53,7 +61,7 @@ export class Score {
     const { context } = this;
     const gain = context.createGain();
     gain.gain.value = 0;
-    const formants = [[300, 7, 1], [620, 9, 0.8], [1250, 14, 0.5]].map(([frequency, quality, level]) => {
+    const formants = [[205, 2.2, 0.8], [620, 6, 0.8], [1250, 12, 0.6]].map(([frequency, quality, level]) => {
       const filter = context.createBiquadFilter();
       filter.type = 'bandpass';
       filter.frequency.value = frequency;
@@ -191,6 +199,19 @@ export class Score {
   }
 
   bowl(frequency, at, volume) {
+    if (this.samples.has('bowl')) {
+      const source = this.context.createBufferSource();
+      source.buffer = this.samples.pick('bowl');
+      source.playbackRate.value = frequency / BOWL_PITCH;
+      const gain = this.context.createGain();
+      gain.gain.setValueAtTime(volume * 1.7, at);
+      gain.gain.setTargetAtTime(0, at + 2.5, 2.2);
+      source.connect(gain);
+      this.route(gain, 0.7, -0.2);
+      source.start(at);
+      source.stop(at + 15);
+      return;
+    }
     for (const [ratio, level, seconds] of [[1, 1, 8], [1.006, 0.7, 8], [2.71, 0.42, 5], [5.15, 0.18, 2.6]]) {
       const oscillator = this.context.createOscillator();
       oscillator.frequency.value = frequency * ratio;
@@ -271,7 +292,30 @@ export class Score {
     this.bus.gain.setTargetAtTime(0.9, now + seconds, 0.4);
   }
 
+  feature(seconds) {
+    this.sceneTimer = Math.max(this.sceneTimer, seconds);
+  }
+
+  relief() {
+    const at = this.context.currentTime + 0.4;
+    this.bowl(this.frequency(12), at, 0.07);
+    this.pad([-12, 0, 7, 16].map((n) => this.frequency(n)), at, 5, 0.03, 900);
+    this.feature(16);
+  }
+
+  followScene(state, dt) {
+    this.sceneTimer = Math.max(0, this.sceneTimer - dt);
+    if (this.sceneTimer > 0) this.restTimer = 34 + Math.random() * 26;
+    else {
+      this.restTimer -= dt;
+      if (this.restTimer <= 0) this.sceneTimer = 26;
+    }
+    const wanted = state.danger || state.finale || state.scripted ? 1 : this.sceneTimer > 0 ? 1 : state.dread > 0.45 ? 0.6 : 0;
+    this.presence += (wanted - this.presence) * Math.min(1, dt * (wanted > this.presence ? 0.9 : 0.35));
+  }
+
   arrival() {
+    this.feature(38);
     const at = this.context.currentTime + 0.05;
     this.horn(at, 4.2, 0.11);
     this.bowl(this.frequency(12), at + 0.3, 0.075);
@@ -280,17 +324,21 @@ export class Score {
   beginFinale() {
     this.finaleStart = this.context.currentTime;
     this.step = 0;
-    this.nextTime = this.finaleStart + 1.5;
+    this.nextTime = this.finaleStart + SONG_REST;
+    this.hush(3.5);
+    this.playFatherSong(6, this.finaleStart + 5.5, 0.62);
   }
 
   reset() {
+    this.sceneTimer = 40;
     this.finaleStart = null;
   }
 
-  update(state) {
+  update(state, dt) {
     const now = this.context.currentTime;
+    this.followScene(state, dt);
     this.mood = MOODS[state.place];
-    const droneLevel = state.finale ? 0.02 : (this.mood.drone * 0.075 + state.dread * 0.09) * (state.paused ? 0.4 : 1);
+    const droneLevel = state.finale ? 0 : (this.mood.drone * 0.05 + state.dread * 0.08) * (state.paused ? 0.4 : 1) * (state.dread * 0.4 + this.presence * 0.6);
     this.drone.gain.gain.setTargetAtTime(droneLevel, now, 1.2);
     this.drone.formants[1].frequency.setTargetAtTime(620 + Math.sin(now * 0.23) * 210, now, 0.3);
     this.drone.formants[2].frequency.setTargetAtTime(1350 + Math.sin(now * 0.41) * 420, now, 0.3);
@@ -301,7 +349,7 @@ export class Score {
     while (this.nextTime < now + 0.25) {
       const seconds = 30 / (state.danger ? 96 : this.mood.tempo);
       if (state.finale) this.playFinale(this.nextTime, seconds, state);
-      else if (!state.paused) this.playStep(this.nextTime, seconds, state);
+      else if (!state.paused && this.presence > 0.12) this.playStep(this.nextTime, seconds, state);
       this.nextTime += seconds;
       this.step += 1;
     }
@@ -334,15 +382,22 @@ export class Score {
     }
   }
 
+  playFatherSong(noteCount, at = this.context.currentTime + 0.5, volume = 0.5) {
+    const notes = PHRASES[0].slice(0, noteCount).map(([degree, start, length]) => ({ frequency: this.frequency(this.degree(degree) - 12), start, length }));
+    const output = this.context.createGain();
+    this.route(output, 0.5, -0.12);
+    this.voices.hum({ notes, seconds: SONG_SECONDS, at, volume, output });
+  }
+
   playPhrase(phrase, at, seconds, volume, bend = 0, octave = 0) {
     for (const [degree, start, length] of phrase) this.flute(this.frequency(this.degree(degree) + octave), at + start * seconds, length * seconds, volume, bend);
   }
 
   playFinale(at, seconds, state) {
-    const t = at - this.finaleStart;
+    const t = at - this.finaleStart - SONG_REST + 4;
     const inBar = this.step % 8;
     const bar = Math.floor(this.step / 8);
-    const swell = smoothstep(6, 36, t);
+    const swell = smoothstep(4, 30, t);
     const chord = state.settled && bar % 4 === 0 ? CHORDS[2] : CHORDS[bar % 4];
     if (inBar === 0) {
       this.pad(chord.map((n) => this.frequency(n)), at, seconds * 8, 0.022 + swell * 0.024, 520 + swell * 1300);

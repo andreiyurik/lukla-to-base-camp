@@ -53,6 +53,9 @@ export class Effects {
     events.on('splash', ({ x, y }) => {
       for (let i = 0; i < 16; i++) this.puff('warm', x + (Math.random() - 0.5) * 110, y - Math.random() * 50, { vx: (Math.random() - 0.5) * 34, vy: -14 - Math.random() * 14, size: 46 + Math.random() * 38, life: 2.2 + Math.random() });
     });
+    events.on('parry', ({ x }) => {
+      for (let i = 0; i < 14; i++) this.puff('gold', x, ground(x) - 26, { vx: (Math.random() - 0.5) * 260, vy: -30 - Math.random() * 150, size: 7 + Math.random() * 8, life: 0.5 + Math.random() * 0.4 });
+    });
     events.on('avalancheHit', () => { this.shake = Math.max(this.shake, 16); });
     events.on('exhale', () => this.vapour(9));
     events.on('inject', () => {

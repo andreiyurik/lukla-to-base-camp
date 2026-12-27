@@ -23,10 +23,13 @@ const fontCss = await readFile(join(root, 'fonts.css'), 'utf8');
 const fontFiles = [...new Set([...fontCss.matchAll(/url\((fonts\/[^)]+)\)/g)].map(([, path]) => path))];
 const embedded = new Map(await Promise.all(fontFiles.map(async (path) => [path, (await readFile(join(root, path))).toString('base64')])));
 const inlineFonts = fontCss.replace(/url\((fonts\/[^)]+)\)/g, (_, path) => `url(data:font/woff2;base64,${embedded.get(path)})`);
+const soundFiles = [...new Set(order.join('\n').match(/sounds\/[\w-]+\.mp3/g))];
+const sounds = new Map(await Promise.all(soundFiles.map(async (path) => [path, (await readFile(join(root, path))).toString('base64')])));
+const script = order.join('\n').replace(/sounds\/[\w-]+\.mp3/g, (path) => `data:audio/mpeg;base64,${sounds.get(path)}`);
 const page = html
   .replace('<link rel="stylesheet" href="fonts.css">', () => `<style>\n${inlineFonts}</style>`)
   .replace('<link rel="stylesheet" href="styles.css">', () => `<style>\n${css}</style>`)
-  .replace('<script type="module" src="src/main.js"></script>', () => `<script type="module">\n${order.join('\n')}</script>`);
+  .replace('<script type="module" src="src/main.js"></script>', () => `<script type="module">\n${script}</script>`);
 await mkdir(join(root, 'dist'), { recursive: true });
 await writeFile(join(root, 'dist/lukla-to-base-camp.html'), page);
 console.log(`dist/lukla-to-base-camp.html ${(page.length / 1024).toFixed(0)} KB`);

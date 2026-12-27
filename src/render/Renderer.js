@@ -4,6 +4,7 @@ import { RANGES } from './mountains.js';
 import { GroundPainter, CHUNK } from './ground.js';
 import { PropLibrary, drawFlagLine } from './props.js';
 import { Effects } from './Effects.js';
+import { SYLLABLES } from '../Voices.js';
 import { Lighting, lampFlicker } from './Lighting.js';
 import { OUTFITS, YakPainter, YetiPainter, drawGnome, drawHelicopter, drawHuman, drawThermos } from './figures.js';
 
@@ -26,12 +27,14 @@ export class Renderer {
     this.crouch = 0;
     this.motion = 0;
     this.tired = 0;
+    this.touch = window.matchMedia('(pointer: coarse)').matches;
     this.lighting = new Lighting();
     this.freeze = 0;
     this.reveal = 0;
     this.revealed = false;
     const { events } = game;
     events.on('strike', () => { this.freeze = 0.055; });
+    events.on('parry', () => { this.freeze = 0.14; });
     events.on('hit', ({ amount }) => { this.freeze = amount > 12 ? 0.12 : 0.05; });
     events.on('yeti', () => {
       if (this.revealed) return;
@@ -191,6 +194,7 @@ export class Renderer {
     this.drawAvalanche();
     this.drawLighting(env);
     this.drawPost(env, view);
+    this.drawAttackCues();
     if (game.breath.active) {
       context.save();
       context.translate(...this.screen(player.x, player.y));
@@ -309,6 +313,7 @@ export class Renderer {
     else if (game.mode === 'prologue') this.drawFather();
     else if (game.mode !== 'title') this.drawPlayer(player);
     for (const monster of monsters.list) if (monster.type === 'gnome') this.drawMonster(monster);
+    this.drawCairns(bounds);
     this.drawCaravan(bounds);
     if (inventory.thermos) {
       const { x, y, spin, flying } = inventory.thermos;
@@ -513,7 +518,10 @@ export class Renderer {
       drawFlagLine(context, prop.x, y - 284, prop.x - 330, y - 30, 40, this.time, view.wind + 0.1);
       drawFlagLine(context, prop.x, y - 284, prop.x + 330, y - 30, 40, this.time, view.wind + 0.1);
     }
-    if (prop.type === 'stone') this.drawStoneFlags(prop.x, y, view, false);
+    if (prop.type === 'stone') {
+      this.drawDedication(prop.x, y);
+      this.drawStoneFlags(prop.x, y, view, false);
+    }
   }
 
   drawStoneFlags(x, y, view, behind) {
@@ -779,6 +787,7 @@ export class Renderer {
     const order = breath.expanding ? (breath.armed ? 'вдох, держи' : 'нажми и держи') : breath.armed ? 'выдох: отпусти' : 'жди';
     label(order, 17, -88);
     if (breath.feedbackTimer > 0) label(breath.feedback, 14, -110);
+    if (game.mantra.syllable !== null) this.drawSyllables(game.mantra.syllable, x, y + 74);
   }
 
   drawFather() {
@@ -794,6 +803,102 @@ export class Renderer {
     context.translate(anchor, y + 4);
     drawHuman(context, { sit: 1, tired: 0.8, time: this.time * 0.6 }, OUTFITS.father);
     context.restore();
+  }
+
+  drawSyllables(current, x, y) {
+    const { context } = this;
+    const first = current < 3 ? 0 : 3;
+    context.font = '500 25px "Caveat", cursive';
+    SYLLABLES.slice(first, first + 3).forEach(({ text }, i) => {
+      context.globalAlpha = first + i === current ? 1 : 0.45;
+      context.strokeText(text, x + (i - 1) * 44, y);
+      context.fillText(text, x + (i - 1) * 44, y);
+    });
+    context.globalAlpha = 1;
+  }
+
+  drawDedication(x, y) {
+    const { context, game } = this;
+    if (!game.dedication || game.ending.kind !== 'stone') return;
+    const width = 66;
+    context.save();
+    context.globalAlpha = smoothstep(1.4, 3, game.ending.time);
+    context.translate(x + 71, y - 33);
+    context.rotate(-0.03);
+    context.fillStyle = 'rgba(0,0,0,.4)';
+    context.fillRect(1.5, 2, width, 22);
+    context.fillStyle = '#c9c4b6';
+    context.fillRect(0, 0, width, 22);
+    context.fillStyle = '#2b2927';
+    context.textAlign = 'center';
+    context.textBaseline = 'middle';
+    let size = 14;
+    do {
+      context.font = `700 ${size}px "Sofia Sans", sans-serif`;
+      size -= 0.5;
+    } while (context.measureText(game.dedication).width > width - 8 && size > 5);
+    context.fillText(game.dedication, width / 2, 11.5);
+    context.restore();
+  }
+
+  drawCairns(bounds) {
+    const { context, game } = this;
+    for (const { x, stones } of game.monsters.cairns) {
+      if (x < bounds.left - 40 || x > bounds.right + 40) continue;
+      const ground = game.map.walkY(x) + 5;
+      this.drawShadow(x, ground - 2, 11);
+      for (let i = 0; i < stones; i++) {
+        const width = 11 - i * 1.7;
+        const y = ground - 4 - i * 7;
+        const shift = Math.sin(i * 2.4 + x) * 1.5;
+        const tone = context.createLinearGradient(0, y - 4, 0, y + 4);
+        tone.addColorStop(0, '#b3aca1');
+        tone.addColorStop(1, '#4c4742');
+        context.fillStyle = tone;
+        context.beginPath();
+        context.ellipse(x + shift, y, width, 4.2, 0, 0, 7);
+        context.fill();
+      }
+    }
+  }
+
+  drawAttackCues() {
+    const { context, game, camera } = this;
+    if (game.mode !== 'play') return;
+    for (const monster of game.monsters.threats) {
+      if (monster.state !== 'windup') continue;
+      const yeti = monster.type === 'yeti';
+      const ready = game.monsters.canParry(monster);
+      const left = clamp(monster.timer / (yeti ? 0.95 : monster.windup), 0, 1);
+      const [x, y] = this.screen(monster.x, game.map.walkY(monster.x) - (yeti ? 250 : 74));
+      const radius = 17 * Math.max(1, camera.zoom * 0.95);
+      const color = yeti ? '#ff7a63' : ready ? '#ffcf4a' : '#f5f2e8';
+      context.save();
+      context.fillStyle = ready ? color : 'rgba(12,20,34,.82)';
+      context.beginPath();
+      context.arc(x, y, radius, 0, 7);
+      context.fill();
+      context.strokeStyle = color;
+      context.lineWidth = 3.5;
+      context.beginPath();
+      context.arc(x, y, radius + 3 + left * 34, 0, 7);
+      context.stroke();
+      context.fillStyle = ready ? '#1d1a12' : '#ffffff';
+      context.textAlign = 'center';
+      context.textBaseline = 'middle';
+      context.font = `800 ${radius * 1.15}px "Sofia Sans", sans-serif`;
+      context.fillText(yeti ? '!' : 'F', x, y + 1);
+      if (yeti || this.touch) {
+        const label = yeti ? 'Отойди' : 'Удар';
+        context.font = '700 17px "Sofia Sans", sans-serif';
+        context.lineWidth = 4;
+        context.strokeStyle = 'rgba(10,16,26,.8)';
+        context.strokeText(label, x, y - radius - 48);
+        context.fillStyle = '#ffffff';
+        context.fillText(label, x, y - radius - 48);
+      }
+      context.restore();
+    }
   }
 
   drawCaravan(bounds) {

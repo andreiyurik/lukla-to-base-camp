@@ -51,6 +51,7 @@ export class Input {
   }
 
   keyDown(event) {
+    if (event.target.closest?.('input[type=text]')) return;
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     this.audio.start();
     const playing = ['play', 'cutscene', 'prologue'].includes(this.game.mode);

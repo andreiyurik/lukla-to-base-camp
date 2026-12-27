@@ -1,6 +1,8 @@
 import { SHOP_ITEMS, BALANCE, DIFFICULTIES, LEGENDS, PAGES } from './config.js';
+import { shareCard } from './ShareCard.js';
 
 const SAVE_KEY = 'lukla-to-base-camp-save';
+const DEDICATION_KEY = 'lukla-to-base-camp-dedication';
 const byId = (id) => document.getElementById(id);
 const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const number = (value) => Math.round(value).toLocaleString('ru-RU');
@@ -20,7 +22,7 @@ const TUTORIAL = [
   { id: 'breath', when: (g) => g.player.oxygenLevel < 78 && !g.stats.breaths, text: 'Удерживай Space, пока круг растёт. Отпусти, когда сжимается. Три раза подряд.', touch: 'Держи «Дыши», пока круг растёт. Отпусти, когда сжимается. Три раза подряд.' },
   { id: 'run', when: (g) => g.player.x > 1900, text: 'Shift + D — бег. Это быстро и дорого: кислород падает в пять раз быстрее.', touch: 'Держи «Бег» и стрелку. Это быстро и дорого: кислород падает в пять раз быстрее.' },
   { id: 'rest', when: (g) => g.player.x > 2700, text: 'S — присесть и отдышаться. За валуном или стеной отдых полезнее.', touch: '«Сесть» — отдышаться. За валуном или стеной отдых полезнее.' },
-  { id: 'gnomes', when: (g) => g.monsters.list.some((m) => m.type === 'gnome' && m.state === 'chase'), text: 'Они ненастоящие, но бьют больно. F — оттолкнуть, дыхание (Space) — прогнать.', touch: 'Они ненастоящие, но бьют больно. «Удар» — оттолкнуть, «Дыши» — прогнать.' },
+  { id: 'gnomes', when: (g) => g.monsters.list.some((m) => m.type === 'gnome' && m.state === 'windup'), text: 'Кольцо стало жёлтым — жми F, и гном исчезнет. Их много? Дыши (Space): уйдут все сразу.', touch: 'Кольцо стало жёлтым — жми «Удар», и гном исчезнет. Их много? «Дыши»: уйдут все сразу.' },
   { id: 'yeti', when: (g) => g.monsters.yetiActive, text: 'Йети: палки бесполезны. Ледоруб (2) или термос (3) собьют его, потом дыши. Укол (4) — на крайний случай.' },
   { id: 'gust', when: (g) => g.weather.gusting && !g.map.isSafe(g.player.x), text: 'Порыв ветра сносит назад. Присядь (S) или спрячься за камнем.' },
   { id: 'ladder', when: (g) => g.map.spans.some((s) => s.kind === 'ladder' && s.start - g.player.x > 0 && s.start - g.player.x < 260), text: 'Впереди трещина. По лестнице — только шагом.' },
@@ -29,6 +31,7 @@ const TUTORIAL = [
 export class UI {
   constructor(game, audio) {
     this.game = game;
+    this.bannerTimer = 0;
     this.audio = audio;
     this.touch = window.matchMedia('(pointer: coarse)').matches;
     this.shown = new Set();
@@ -93,12 +96,17 @@ export class UI {
     byId('start').addEventListener('click', () => {
       byId('title').hidden = true;
       document.activeElement?.blur();
+      this.dedicate(byId('dedication').value);
       this.game.prologue.begin(document.querySelector('[name=difficulty]:checked').value);
     });
-    byId('resume-save').addEventListener('click', () => this.game.start(this.readSave()));
+    byId('resume-save').addEventListener('click', () => {
+      this.dedicate(byId('dedication').value);
+      this.game.start(this.readSave());
+    });
     byId('continue').addEventListener('click', () => this.game.togglePause());
     byId('restart').addEventListener('click', () => this.game.start());
     byId('menu-button').addEventListener('click', () => this.game.togglePause());
+    for (const name of ['music', 'sound']) this.bindVolume(name);
     byId('mute').addEventListener('click', () => this.showMuted(this.audio.toggleMute()));
     byId('phone-call').addEventListener('click', () => this.game.phone.call());
     byId('phone-close').addEventListener('click', () => this.game.phone.toggle());
@@ -114,7 +122,8 @@ export class UI {
     byId('hud').addEventListener('click', (event) => event.target.closest('button')?.blur());
     byId('overlay').addEventListener('click', (event) => {
       const action = event.target.closest('[data-action]')?.dataset;
-      if (action) this.overlayAction(action);
+      if (action?.action === 'share') this.share(event.target.closest('button'));
+      else if (action) this.overlayAction(action);
     });
     byId('dialog').addEventListener('click', (event) => {
       const choice = event.target.closest('[data-choice]')?.dataset.choice;
@@ -122,7 +131,47 @@ export class UI {
     });
   }
 
+  bindVolume(name) {
+    const input = byId(`volume-${name}`);
+    const key = `lukla-to-base-camp-${name}`;
+    let saved = null;
+    try {
+      saved = localStorage.getItem(key);
+    } catch {
+      this.saveUnavailable = true;
+    }
+    input.value = saved ?? 1;
+    this.audio.setLevel(name, Number(input.value));
+    input.addEventListener('input', () => {
+      this.audio.setLevel(name, Number(input.value));
+      try {
+        localStorage.setItem(key, input.value);
+      } catch {
+        this.saveUnavailable = true;
+      }
+    });
+  }
+
+  readDedication() {
+    try {
+      return localStorage.getItem(DEDICATION_KEY) ?? '';
+    } catch {
+      return '';
+    }
+  }
+
+  dedicate(name) {
+    this.game.dedication = name.trim().replace(/\s+/g, ' ').slice(0, 20);
+    try {
+      localStorage.setItem(DEDICATION_KEY, this.game.dedication);
+    } catch {
+      this.saveUnavailable = true;
+    }
+  }
+
   showTitle() {
+    byId('dedication').value = this.readDedication();
+    byId('dedication-field').hidden = false;
     const save = this.readSave();
     byId('resume-save').hidden = !save;
     if (save) byId('resume-save').textContent = `Продолжить: ${this.game.map.zones[save.zoneIndex].name}, ${(DIFFICULTIES[save.difficultyId] ?? DIFFICULTIES.trek).name}`;
@@ -177,6 +226,7 @@ export class UI {
     banner.classList.remove('on');
     void banner.offsetWidth;
     banner.classList.add('on');
+    this.bannerTimer = 3.6;
   }
 
   set(id, value, write) {
@@ -295,8 +345,10 @@ export class UI {
         this.hintQueue.push(text);
       }
     }
+    this.bannerTimer = Math.max(0, this.bannerTimer - dt);
     this.hintTimer -= dt;
     if (this.hintTimer > 0) return;
+    if (this.bannerTimer > 0 && !this.game.monsters.threats.length) return;
     const element = byId('hint');
     if (this.hintQueue.length) {
       element.textContent = this.hintQueue.shift();
@@ -433,11 +485,19 @@ export class UI {
     element.querySelector('button')?.focus({ preventScroll: true });
   }
 
+  async share(button) {
+    button.disabled = true;
+    const label = button.textContent;
+    const result = await shareCard(this.game, lukla.renderer).catch(() => 'Не получилось сохранить');
+    button.disabled = false;
+    button.textContent = result ?? label;
+  }
+
   showDeath() {
     const { game } = this;
     const zone = game.map.zones[game.checkpoint.zoneIndex];
     this.overlay('death', `<h2>Гора не прощает</h2><p>${DEATH_TEXT[game.ending.cause]}</p>
-      <div class="actions"><button data-action="respawn">Очнуться: ${escapeHtml(zone.name)}</button><button class="plain" data-action="restart">Начать путь заново</button></div>`);
+      <div class="actions"><button data-action="respawn">Очнуться: ${escapeHtml(zone.name)}</button><button class="plain" data-action="share">Открытка с горы</button><button class="plain" data-action="restart">Начать путь заново</button></div>`);
   }
 
   showEnding(kind) {
@@ -450,6 +510,8 @@ export class UI {
       ['Здоровье', `${Math.round(player.health)}%`],
       ['Уколов дексаметазона', `${stats.injections}`],
       ['Дыхание выровнено', `${stats.breaths} раз`],
+      ['Отбито ударов', `${stats.parries}`],
+      ['Пирамидок от гномов', `${stats.cairns}`],
       ['Видений рассеяно', `${stats.dispelled}`],
       ['Обманов зрения и слуха', `${stats.visions}`],
       ['Сложность', game.difficulty.name],
@@ -461,7 +523,7 @@ export class UI {
     const table = `<dl>${rows.map(([name, value]) => `<div><dt>${name}</dt><dd>${value}</dd></div>`).join('')}</dl>`;
     if (reached) {
       this.overlay('arrived', `<h2>Вы дошли.</h2><p>Base Camp, 5364 м.</p>${table}
-        <div class="actions"><button data-action="epilogue">Сесть у палатки</button><button class="plain" data-action="restart">Пройти снова</button></div>`);
+        <div class="actions"><button data-action="share">Сделать открытку</button><button class="plain" data-action="epilogue">Сесть у палатки</button><button class="plain" data-action="restart">Пройти снова</button></div>`);
     } else {
       this.overlay('evacuated', `<h2>Вы эвакуированы.</h2><p>Страховка покрыла расходы. Цель не достигнута.</p>${table}
         <div class="actions"><button data-action="restart">Вернуться в Луклу</button></div>`);

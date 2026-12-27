@@ -1,7 +1,8 @@
 import { LOW_OXYGEN_THOUGHTS, YETI_THOUGHTS } from './config.js';
 import { clamp, lerp } from './util.js';
 
-const GNOME = { health: 30, speed: 128, frenzy: 196, reach: 34, digSeconds: 1.1 };
+const GNOME = { health: 30, speed: 128, frenzy: 196, reach: 34, digSeconds: 1.1, windup: 0.8, lessonWindup: 1.5, parryShare: 0.62, waitDistance: 82, pause: 0.45 };
+const LESSON_PARRIES = 2;
 const YETI = { speed: 64, frenzy: 98, reach: 104, damage: 28, windup: 0.95 };
 const GNOME_LIMIT = 9;
 
@@ -14,6 +15,21 @@ export class MonsterSystem {
     this.yetiCooldown = 22;
     this.thoughtTimer = 0;
     this.nextId = 1;
+    this.attackPause = 0;
+    this.cairns = [];
+  }
+
+  get attacker() {
+    return this.list.find((monster) => monster.type === 'gnome' && ['windup', 'lunge'].includes(monster.state)) ?? null;
+  }
+
+  canParry(gnome) {
+    return gnome.type === 'gnome' && gnome.state === 'windup' && gnome.timer <= gnome.windup * GNOME.parryShare;
+  }
+
+  urgentTarget(x, reach) {
+    const near = this.threats.filter((monster) => !['scattered', 'dig'].includes(monster.state) && Math.abs(monster.x - x) < reach);
+    return near.find((monster) => monster.state === 'windup') ?? near.sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0] ?? null;
   }
 
   get yeti() {
@@ -36,6 +52,7 @@ export class MonsterSystem {
     if (!safe) this.yetiCooldown = Math.max(0, this.yetiCooldown - dt / this.game.difficulty.interval);
     if (safe && this.threats.length) this.disperseAll('shelter');
     if (!safe && this.calmTimer === 0 && dexamethasone.effect <= 0) this.spawn(dt);
+    this.attackPause = Math.max(0, this.attackPause - dt);
     for (const monster of this.list) {
       if (monster.type === 'yeti') this.updateYeti(monster, dt);
       else this.updateGnome(monster, dt);
@@ -152,22 +169,27 @@ export class MonsterSystem {
       if (gnome.timer <= 0) {
         gnome.state = 'chase';
         gnome.cooldown = 1.1 + this.game.random() * 1.3;
+        this.attackPause = GNOME.pause;
       }
       return;
     }
     gnome.cooldown -= dt;
     gnome.facing = Math.sign(player.x - gnome.x) || 1;
     const speed = player.running ? GNOME.frenzy : GNOME.speed;
-    if (Math.abs(distance) > 26) {
+    const waiting = Boolean(this.attacker) || this.attackPause > 0 || gnome.cooldown > 0.5;
+    const gap = waiting ? GNOME.waitDistance + (gnome.id % 3) * 17 : 26;
+    if (Math.abs(distance) > gap) {
       const jitter = 0.8 + Math.sin(gnome.animation * 5 + gnome.phase) * 0.35;
       gnome.x += Math.sign(distance) * speed * jitter * dt;
       gnome.moving = true;
     } else {
       gnome.moving = false;
     }
-    if (gnome.cooldown <= 0 && Math.abs(player.x - gnome.x) < 58) {
+    if (gnome.cooldown <= 0 && !this.attacker && this.attackPause === 0 && Math.abs(player.x - gnome.x) < 58) {
       gnome.state = 'windup';
-      gnome.timer = 0.38;
+      gnome.windup = this.game.stats.parries < LESSON_PARRIES ? GNOME.lessonWindup : GNOME.windup;
+      gnome.timer = gnome.windup;
+      this.game.events.emit('gnomeWindup', { x: gnome.x });
     }
   }
 
@@ -231,6 +253,30 @@ export class MonsterSystem {
     }
   }
 
+  parry(gnome) {
+    const { player, stats, events } = this.game;
+    gnome.state = 'dissolve';
+    gnome.timer = 0.7;
+    gnome.fade = gnome.timer;
+    stats.parries += 1;
+    stats.dispelled += 1;
+    player.changeOxygen(4);
+    player.changeStamina(6);
+    this.attackPause = GNOME.pause;
+    events.emit('smoke', { x: gnome.x, size: 0.6 });
+    events.emit('parry', { x: gnome.x });
+    if (!this.threats.length) this.calmTimer = Math.max(this.calmTimer, 8);
+  }
+
+  leaveCairn() {
+    const { map, stats, events } = this.game;
+    const gnomes = this.threats.filter((monster) => monster.type === 'gnome' && monster.state !== 'scattered' && !map.spanAt(monster.x));
+    if (!gnomes.length) return;
+    this.cairns.push({ x: gnomes[0].x, stones: Math.min(5, gnomes.length + 1) });
+    stats.cairns += 1;
+    if (stats.cairns === 1) events.emit('thought', 'Они ушли тихо. На тропе остались сложенные камешки.');
+  }
+
   targets(x, facing, reach) {
     return this.threats
       .filter((monster) => !['scattered', 'dig'].includes(monster.state))
@@ -253,6 +299,7 @@ export class MonsterSystem {
 
   disperseAll(cause) {
     const { events, stats } = this.game;
+    if (cause === 'breath') this.leaveCairn();
     for (const monster of this.threats) {
       if (monster.state !== 'scattered') events.emit('smoke', { x: monster.x, size: monster.type === 'yeti' ? 3 : 1 });
       if (cause !== 'shelter') stats.dispelled += 1;
